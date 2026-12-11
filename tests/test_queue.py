@@ -71,3 +71,32 @@ def test_malformed_day_is_rejected_gracefully_not_a_crash():
     response = _post_queue({**BASE_PAYLOAD, "day_of_week": "Someday"})
 
     assert response.status_code == 422
+
+
+def test_queue_longer_than_training_data_keeps_rising():
+    """A tree model cannot extrapolate: past the queue lengths it was trained
+    on it returns its highest leaf value and flattens. Before this was
+    handled, 50 patients ahead predicted the same 286 minutes as 15 — well
+    under half the arithmetic answer, and wrong in the dangerous direction,
+    telling someone facing four hours that it would be under five."""
+    waits = {}
+    for ahead in (20, 30, 50):
+        response = _post_queue({**BASE_PAYLOAD, "current_queue_length": ahead})
+        assert response.status_code == 200
+        waits[ahead] = response.json()["estimated_wait_minutes"]
+
+    assert waits[30] > waits[20], "wait must keep rising with the queue"
+    assert waits[50] > waits[30], "wait must keep rising with the queue"
+
+    # It must not promise less than the time to simply work through the queue.
+    floor = 50 * BASE_PAYLOAD["average_consultation_minutes"]
+    assert waits[50] >= floor
+
+
+def test_extrapolated_estimate_admits_it_is_not_a_prediction():
+    """Outside its training range the number is arithmetic, not a model
+    output, and the patient is entitled to know that."""
+    body = _post_queue({**BASE_PAYLOAD, "current_queue_length": 60}).json()
+
+    assert body["confidence"] == "low"
+    assert "training data" in body["explanation"].lower()

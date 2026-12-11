@@ -85,10 +85,15 @@ def main() -> None:
         "current_queue_length": {
             "p5": float(X_train["current_queue_length"].quantile(0.05)),
             "p95": float(X_train["current_queue_length"].quantile(0.95)),
+            # The largest queue the model has ever seen. Past this it cannot
+            # extrapolate — trees return their highest leaf and stop rising —
+            # so inference falls back to arithmetic instead of guessing.
+            "max": float(X_train["current_queue_length"].max()),
         },
         "average_consultation_minutes": {
             "p5": float(X_train["average_consultation_minutes"].quantile(0.05)),
             "p95": float(X_train["average_consultation_minutes"].quantile(0.95)),
+            "max": float(X_train["average_consultation_minutes"].max()),
         },
     }
 

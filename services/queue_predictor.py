@@ -58,6 +58,20 @@ def _confidence(request: QueueRequest, artifact: dict) -> Literal["low", "medium
     return "medium"
 
 
+# A gradient-boosted tree cannot extrapolate: outside the range it was
+# trained on it returns its highest leaf value and stops rising. The training
+# queues ran to 14 people, so a queue of 50 was predicted the same 286 minutes
+# as a queue of 15 — less than half the arithmetic answer, and wrong in the
+# direction that matters, because it tells a patient facing a four-hour wait
+# that it will be under five.
+#
+# Past the trained range the honest answer is the arithmetic one, so the
+# model hands over to it rather than guessing.
+def _floor_estimate(request: QueueRequest) -> float:
+    """Time to clear the queue if every consultation takes its average."""
+    return request.current_queue_length * request.average_consultation_minutes
+
+
 def predict(request: QueueRequest) -> dict:
     artifact = _load_artifact()
     features = _build_features(request, artifact)
@@ -69,6 +83,22 @@ def predict(request: QueueRequest) -> dict:
         "Based on current queue length and average consultation time for this doctor, "
         "adjusted for time of day and day of week."
     )
+
+    trained_max = artifact["distribution"]["current_queue_length"]["max"]
+    if request.current_queue_length > trained_max:
+        # Keep whichever is larger: the model may still have learned that
+        # some conditions add delay on top of the raw arithmetic.
+        arithmetic = round(_floor_estimate(request))
+        if arithmetic > estimated_wait_minutes:
+            estimated_wait_minutes = arithmetic
+        confidence = "low"
+        explanation = (
+            f"This queue is longer than anything in the model's training data "
+            f"(up to {int(trained_max)} patients), so this is a straight "
+            f"calculation from the queue length and average consultation time, "
+            f"not a prediction. Treat it as a rough lower bound."
+        )
+
     if request.emergency_patients_ahead:
         explanation += (
             f" {request.emergency_patients_ahead} emergency patient(s) ahead increase the wait."
