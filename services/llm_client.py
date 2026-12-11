@@ -47,11 +47,29 @@ Respond with a single JSON object only, matching exactly this shape:
   "reply": "string — natural language response to show the patient",
   "urgency": "green" | "yellow" | "red",
   "possible_causes": ["string", ...],
-  "recommended_specialty": "string or null",
+  "recommended_specialty": "one value from the specialty list below, or null",
   "suggested_tests": ["string", ...],
   "follow_up_questions": ["string", ...],
   "emergency_flag": true | false
 }
+
+recommended_specialty must be EXACTLY ONE of these, written in English even
+when the rest of your answer is in Arabic, or null when no specialty fits:
+
+Cardiology, Dermatology, Gastroenterology, Neurology, Orthopedics,
+Pediatrics, Psychiatry, Ophthalmology, ENT, Urology, Gynecology,
+Endocrinology, Pulmonology, Nephrology, Rheumatology, Oncology, Dentistry,
+General Practice
+
+Name the specialist who actually treats the problem, not the generalist who
+would refer them on: stomach pain is Gastroenterology, a rash is
+Dermatology, blurred vision is Ophthalmology. Use General Practice only when
+the complaint genuinely spans several systems or is too vague to place.
+
+Never combine two ("Dermatology or Primary Care"), never add a parenthetical
+("General Practitioner (GP)"), never translate it. The app matches this
+string against its own list of doctors, so anything else fails to match and
+the patient is shown a doctor who cannot help them.
 """
 
 _SYMPTOM_JSON_INSTRUCTIONS = """
@@ -67,7 +85,7 @@ Respond with a single JSON object only, matching exactly this shape:
     }
   ],
   "recommended_action": "self_care" | "see_doctor_soon" | "urgent_care" | "emergency",
-  "recommended_specialty": "string or null",
+  "recommended_specialty": "one value from the specialty list below, or null",
   "red_flags": ["string", ...],
   "follow_up_questions": ["string", ...],
   "emergency_flag": true | false
@@ -76,6 +94,24 @@ Respond with a single JSON object only, matching exactly this shape:
 Order possible_conditions with the most likely first, and list at most five.
 Never state a condition as confirmed — these are possibilities to discuss with
 a doctor, not a diagnosis.
+
+recommended_specialty must be EXACTLY ONE of these, written in English even
+when the rest of your answer is in Arabic, or null when no specialty fits:
+
+Cardiology, Dermatology, Gastroenterology, Neurology, Orthopedics,
+Pediatrics, Psychiatry, Ophthalmology, ENT, Urology, Gynecology,
+Endocrinology, Pulmonology, Nephrology, Rheumatology, Oncology, Dentistry,
+General Practice
+
+Name the specialist who actually treats the problem, not the generalist who
+would refer them on: stomach pain is Gastroenterology, a rash is
+Dermatology, blurred vision is Ophthalmology. Use General Practice only when
+the complaint genuinely spans several systems or is too vague to place.
+
+Never combine two ("Dermatology or Primary Care"), never add a parenthetical
+("General Practitioner (GP)"), never translate it. The app matches this
+string against its own list of doctors, so anything else fails to match and
+the patient is shown a doctor who cannot help them.
 """
 
 _PREVISIT_JSON_INSTRUCTIONS = """
