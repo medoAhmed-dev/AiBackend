@@ -35,6 +35,16 @@ _FALLBACK_MODELS = [
 logger = logging.getLogger("medical_chat.llm")
 
 
+class QuotaExhausted(Exception):
+    """Every model has used up its daily free-tier allowance.
+
+    Worth separating from an ordinary failure: nothing is broken, the
+    allowance simply resets tomorrow, and the patient should be told that
+    rather than "something went wrong".
+    """
+
+
+
 def _models_to_try() -> list[str]:
     primary = os.getenv("MODEL_NAME", _FALLBACK_MODELS[0])
     return [primary] + [m for m in _FALLBACK_MODELS if m != primary]
@@ -174,6 +184,7 @@ def _generate_json(system_prompt: str, contents: list[types.Content]) -> dict:
 
     models = _models_to_try()
     last_error: Exception | None = None
+    quota_exhausted: list[str] = []
 
     for index, model in enumerate(models):
         is_primary = index == 0
@@ -196,6 +207,24 @@ def _generate_json(system_prompt: str, contents: list[types.Content]) -> dict:
                 last_error = exc
                 if attempt < attempts - 1:
                     time.sleep(_RETRY_BACKOFF_SECONDS)
+            except errors.ClientError as exc:
+                # 429 is the daily free-tier allowance, which is counted per
+                # model: when one is spent the others still have their own.
+                # Previously this propagated on the first model and the rest
+                # were never tried, throwing away most of the day's capacity.
+                # Retrying the same model is pointless — a quota does not
+                # recover in a second — so move straight on.
+                if getattr(exc, "code", None) != 429:
+                    raise
+                quota_exhausted.append(model)
+                last_error = exc
+                break
+
+    if len(quota_exhausted) == len(models):
+        logger.error("Daily quota spent on every model: %s", ", ".join(models))
+        raise QuotaExhausted(
+            "All configured models have used their daily allowance."
+        )
 
     logger.error("Every model was unavailable: %s", ", ".join(models))
     raise last_error

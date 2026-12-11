@@ -120,3 +120,64 @@ def test_raises_only_after_every_model_is_exhausted(mock_get_client, mock_sleep)
         call.kwargs["model"] for call in fake_client.models.generate_content.call_args_list
     }
     assert len(tried) > 1, "should have tried more than one model before giving up"
+
+
+def test_quota_on_one_model_moves_to_the_next():
+    """The free-tier daily allowance is counted per model. When the primary
+    is spent the others still have their own, so a 429 must move on rather
+    than give up — previously it propagated immediately and most of the day's
+    capacity went unused."""
+    from unittest.mock import MagicMock, patch
+
+    from google.genai import errors
+
+    from services import llm_client
+
+    quota = errors.ClientError.__new__(errors.ClientError)
+    quota.code = 429
+    quota.message = "RESOURCE_EXHAUSTED"
+
+    ok = MagicMock()
+    ok.text = '{"reply": "ok"}'
+
+    calls = []
+
+    def fake_generate(model, contents, config):
+        calls.append(model)
+        if len(calls) == 1:
+            raise quota
+        return ok
+
+    client = MagicMock()
+    client.models.generate_content.side_effect = (
+        lambda model, contents, config: fake_generate(model, contents, config)
+    )
+
+    with patch.object(llm_client, "_get_client", return_value=client):
+        result = llm_client._generate_json("sys", [])
+
+    assert result == {"reply": "ok"}
+    assert len(calls) >= 2, "a spent model must not be retried, the next one must be tried"
+    assert calls[0] != calls[1], "it must move to a different model"
+
+
+def test_all_models_out_of_quota_raises_a_named_error():
+    """So the endpoint can tell the patient the allowance resets tomorrow,
+    instead of reporting an unexplained failure."""
+    from unittest.mock import MagicMock, patch
+
+    import pytest
+    from google.genai import errors
+
+    from services import llm_client
+
+    quota = errors.ClientError.__new__(errors.ClientError)
+    quota.code = 429
+    quota.message = "RESOURCE_EXHAUSTED"
+
+    client = MagicMock()
+    client.models.generate_content.side_effect = quota
+
+    with patch.object(llm_client, "_get_client", return_value=client):
+        with pytest.raises(llm_client.QuotaExhausted):
+            llm_client._generate_json("sys", [])

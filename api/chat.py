@@ -33,6 +33,15 @@ def chat(request: ChatRequest, _patient_sub: str = Depends(verify_token)) -> Cha
             language=safety.detect_language(request.message),
         )
         response = ChatResponse(**raw)
+    except llm_client.QuotaExhausted:
+        # Not a fault: the day's free allowance is spent and resets tomorrow.
+        # Saying "something went wrong" would send the patient looking for a
+        # problem that does not exist.
+        logger.warning("Daily model quota spent; patient_id=%s", request.patient_id)
+        raise HTTPException(
+            status_code=503,
+            detail="The AI assistant has reached its daily limit. Please try again tomorrow.",
+        )
     except Exception:
         logger.exception("LLM call failed for patient_id=%s", request.patient_id)
         raise HTTPException(status_code=502, detail="AI service returned an unexpected response")

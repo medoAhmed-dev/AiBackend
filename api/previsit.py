@@ -29,6 +29,12 @@ def previsit_summary(
             language=safety.detect_language(scannable),
         )
         response = PreVisitSummaryResponse(**raw)
+    except llm_client.QuotaExhausted:
+        logger.warning("Daily model quota spent")
+        raise HTTPException(
+            status_code=503,
+            detail="The AI assistant has reached its daily limit. Please try again tomorrow.",
+        )
     except Exception:
         logger.exception("Pre-visit summary failed for patient_id=%s", request.patient_id)
         raise HTTPException(status_code=502, detail="AI service returned an unexpected response")
