@@ -231,7 +231,10 @@ def _generate_json(system_prompt: str, contents: list[types.Content]) -> dict:
 
 
 def get_llm_response(
-    message: str, conversation_history: list[ChatMessage], language: str = "en"
+    message: str,
+    conversation_history: list[ChatMessage],
+    language: str = "en",
+    medical_profile: str = "",
 ) -> dict:
     """`language` is decided in code ('en' or 'ar'), never inferred by the
     model. Left to infer, a one-word English message ("headache") came back
@@ -244,6 +247,7 @@ def get_llm_response(
 
     rule = _LANGUAGE_RULE.get(language, _LANGUAGE_RULE["en"])
     base = _load_prompt("medical_system_prompt.txt", _CHAT_JSON_INSTRUCTIONS)
+    base = _with_profile(base, medical_profile)
     return _generate_json(f"{rule}\n\n{base}\n\n{rule}", contents)
 
 
@@ -262,16 +266,42 @@ _LANGUAGE_RULE = {
 }
 
 
-def get_symptom_assessment(intake: str, language: str = "en") -> dict:
+def get_symptom_assessment(
+    intake: str, language: str = "en", medical_profile: str = ""
+) -> dict:
     """`intake` is the structured symptom report rendered as text — see
     services/symptom_intake.py for how it's built from the request.
     `language` is decided in code ('en' or 'ar'), never inferred by the model."""
     rule = _LANGUAGE_RULE.get(language, _LANGUAGE_RULE["en"])
     base = _load_prompt("symptom_checker_prompt.txt", _SYMPTOM_JSON_INSTRUCTIONS)
+    base = _with_profile(base, medical_profile)
     system_prompt = f"{rule}\n\n{base}\n\n{rule}"
 
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=intake)])]
     return _generate_json(system_prompt, contents)
+
+
+_PROFILE_DIRECTIVE = """
+Use the record above when it changes what you should say, and say why.
+
+This is the point of having it: a painkiller suggestion is different for
+someone already taking a blood thinner, a sore throat is different for
+someone on chemotherapy, and nothing should ever be suggested that the
+patient is recorded as allergic to. If the record makes something unsafe or
+more urgent than the symptom alone suggests, raise the urgency and tell the
+patient which part of their record caused that.
+
+Do not recite the record back at them, do not comment on parts of it that
+are irrelevant to what they asked, and never claim it is complete — it holds
+only what has been entered.
+"""
+
+
+def _with_profile(base: str, profile: str) -> str:
+    """Puts the patient's record in front of the model, if there is one."""
+    if not profile.strip():
+        return base
+    return f"{base}\n\n{profile}\n{_PROFILE_DIRECTIVE}"
 
 
 def _with_language(rule: str, base: str) -> str:

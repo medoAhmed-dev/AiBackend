@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from core.auth import verify_token
 from schemas.chat import ChatRequest, ChatResponse
+from schemas import medical_profile as profile_schema
 from services import llm_client, safety
 
 logger = logging.getLogger("medical_chat.api")
@@ -27,10 +28,12 @@ def chat(request: ChatRequest, _patient_sub: str = Depends(verify_token)) -> Cha
         )
 
     try:
+        language = safety.detect_language(request.message)
         raw = llm_client.get_llm_response(
             request.message,
             request.conversation_history,
-            language=safety.detect_language(request.message),
+            language=language,
+            medical_profile=profile_schema.render(request.medical_profile, language),
         )
         response = ChatResponse(**raw)
     except llm_client.QuotaExhausted:

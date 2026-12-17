@@ -2,6 +2,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from schemas.medical_profile import MedicalProfile
+
 Severity = Literal["mild", "moderate", "severe"]
 Urgency = Literal["green", "yellow", "red"]
 Likelihood = Literal["low", "moderate", "high"]
@@ -19,6 +21,7 @@ class SymptomCheckRequest(BaseModel):
     age: Optional[int] = Field(None, ge=0, le=120)
     sex: Optional[Literal["male", "female", "other"]] = None
     additional_notes: Optional[str] = Field(None, max_length=2000)
+    medical_profile: Optional[MedicalProfile] = None
 
 
 class PossibleCondition(BaseModel):
