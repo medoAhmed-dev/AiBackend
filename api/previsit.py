@@ -9,6 +9,7 @@ from schemas.previsit import (
     PreVisitSummaryRequest,
     PreVisitSummaryResponse,
 )
+from schemas import records as records_schema
 from services import llm_client, previsit_intake, safety
 
 logger = logging.getLogger("medical_chat.api")
@@ -24,9 +25,13 @@ def previsit_summary(
     safety.flag_out_of_scope(scannable, request.patient_id)
 
     try:
+        language = safety.detect_language(scannable)
         raw = llm_client.get_previsit_summary(
             previsit_intake.render(request),
-            language=safety.detect_language(scannable),
+            language=language,
+            records=records_schema.render(
+                request.recent_reports, request.doctor_notes, language
+            ),
         )
         response = PreVisitSummaryResponse(**raw)
     except llm_client.QuotaExhausted:

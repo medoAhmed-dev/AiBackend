@@ -3,6 +3,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 from schemas.medical_profile import MedicalProfile
+from schemas.records import DoctorNote, ReportSummary
 from schemas.vitals import VitalSigns
 
 
@@ -24,6 +25,10 @@ class ChatRequest(BaseModel):
     # with a resting heart rate of 110 is not the same complaint as
     # dizziness alone.
     vitals: Optional[VitalSigns] = None
+    # Records the patient already has. The caller sends what is relevant to
+    # the question rather than everything on file.
+    recent_reports: Optional[list[ReportSummary]] = Field(None, max_length=10)
+    doctor_notes: Optional[list[DoctorNote]] = Field(None, max_length=10)
 
 
 class ChatResponse(BaseModel):

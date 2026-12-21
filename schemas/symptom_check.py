@@ -3,6 +3,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 from schemas.medical_profile import MedicalProfile
+from schemas.records import DoctorNote, ReportSummary
 from schemas.vitals import VitalSigns
 
 Severity = Literal["mild", "moderate", "severe"]
@@ -24,6 +25,10 @@ class SymptomCheckRequest(BaseModel):
     additional_notes: Optional[str] = Field(None, max_length=2000)
     medical_profile: Optional[MedicalProfile] = None
     vitals: Optional[VitalSigns] = None
+    # Records the patient already has. The caller sends what is relevant to
+    # the question rather than everything on file.
+    recent_reports: Optional[list[ReportSummary]] = Field(None, max_length=10)
+    doctor_notes: Optional[list[DoctorNote]] = Field(None, max_length=10)
 
 
 class PossibleCondition(BaseModel):

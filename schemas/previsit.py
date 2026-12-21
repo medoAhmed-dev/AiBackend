@@ -2,6 +2,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from schemas.records import DoctorNote, ReportSummary
+
 
 class PreVisitSummaryRequest(BaseModel):
     patient_id: str
@@ -17,6 +19,8 @@ class PreVisitSummaryRequest(BaseModel):
     allergies: Optional[str] = Field(None, max_length=1000)
     current_medications: Optional[str] = Field(None, max_length=1000)
     additional_notes: Optional[str] = Field(None, max_length=2000)
+    recent_reports: Optional[list[ReportSummary]] = Field(None, max_length=10)
+    doctor_notes: Optional[list[DoctorNote]] = Field(None, max_length=10)
 
 
 class PreVisitSummaryResponse(BaseModel):

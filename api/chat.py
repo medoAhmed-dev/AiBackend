@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from core.auth import verify_token
 from schemas.chat import ChatRequest, ChatResponse
 from schemas import medical_profile as profile_schema
+from schemas import records as records_schema
 from schemas import vitals as vitals_schema
 from services import llm_client, safety
 
@@ -36,6 +37,9 @@ def chat(request: ChatRequest, _patient_sub: str = Depends(verify_token)) -> Cha
             language=language,
             medical_profile=profile_schema.render(request.medical_profile, language),
             vitals=vitals_schema.render(request.vitals, language),
+            records=records_schema.render(
+                request.recent_reports, request.doctor_notes, language
+            ),
         )
         response = ChatResponse(**raw)
     except llm_client.QuotaExhausted:

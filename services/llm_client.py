@@ -249,6 +249,7 @@ def get_llm_response(
     language: str = "en",
     medical_profile: str = "",
     vitals: str = "",
+    records: str = "",
 ) -> dict:
     """`language` is decided in code ('en' or 'ar'), never inferred by the
     model. Left to infer, a one-word English message ("headache") came back
@@ -263,6 +264,7 @@ def get_llm_response(
     base = _load_prompt("medical_system_prompt.txt", _CHAT_JSON_INSTRUCTIONS)
     base = _with_profile(base, medical_profile)
     base = _with_vitals(base, vitals)
+    base = _with_records(base, records)
     return _generate_json(f"{rule}\n\n{base}\n\n{rule}", contents)
 
 
@@ -286,6 +288,7 @@ def get_symptom_assessment(
     language: str = "en",
     medical_profile: str = "",
     vitals: str = "",
+    records: str = "",
 ) -> dict:
     """`intake` is the structured symptom report rendered as text — see
     services/symptom_intake.py for how it's built from the request.
@@ -294,6 +297,7 @@ def get_symptom_assessment(
     base = _load_prompt("symptom_checker_prompt.txt", _SYMPTOM_JSON_INSTRUCTIONS)
     base = _with_profile(base, medical_profile)
     base = _with_vitals(base, vitals)
+    base = _with_records(base, records)
     system_prompt = f"{rule}\n\n{base}\n\n{rule}"
 
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=intake)])]
@@ -345,6 +349,25 @@ def _with_vitals(base: str, vitals: str) -> str:
     return f"{base}\n\n{vitals}\n{_VITALS_DIRECTIVE}"
 
 
+_RECORDS_DIRECTIVE = """
+These are the patient's own records. Use them where they change what you
+should say, and name the report or note you are drawing on, so the reader
+can check it.
+
+They are extracts, not whole documents, and there may be others not listed.
+Never state a value that does not appear above — a number you invent will be
+read as having come from the patient's own results. If the records contradict
+what the patient has said, say so plainly rather than choosing one silently.
+"""
+
+
+def _with_records(base: str, records: str) -> str:
+    """Puts the patient's reports and doctor's notes in front of the model."""
+    if not records.strip():
+        return base
+    return f"{base}\n\n{records}\n{_RECORDS_DIRECTIVE}"
+
+
 def _with_language(rule: str, base: str) -> str:
     """Language rule stated at both ends: a trailing instruction carries more
     weight than one buried above a long prompt, and the leading one sets the
@@ -353,11 +376,14 @@ def _with_language(rule: str, base: str) -> str:
     return separator.join([rule, base, rule])
 
 
-def get_previsit_summary(intake: str, language: str = "en") -> dict:
+def get_previsit_summary(
+    intake: str, language: str = "en", records: str = ""
+) -> dict:
     """`intake` is the appointment context rendered as text. `language` is
     decided in code ('en' or 'ar'), never inferred by the model."""
     rule = _LANGUAGE_RULE.get(language, _LANGUAGE_RULE["en"])
     base = _load_prompt("previsit_summary_prompt.txt", _PREVISIT_JSON_INSTRUCTIONS)
+    base = _with_records(base, records)
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=intake)])]
     return _generate_json(_with_language(rule, base), contents)
 
