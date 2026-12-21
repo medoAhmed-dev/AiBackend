@@ -56,6 +56,14 @@ def health() -> dict:
 
 @app.get("/test")
 def test_page() -> FileResponse:
+    """A local scratch page for calling /chat by hand.
+
+    Gated the same way as /dev/token: it is a development convenience and
+    has no business on a deployed service, where it is at best clutter on a
+    medical API and at worst an invitation to poke at it.
+    """
+    if os.getenv("ENVIRONMENT") != "development":
+        raise HTTPException(status_code=404)
     return FileResponse(STATIC_DIR / "test.html")
 
 
