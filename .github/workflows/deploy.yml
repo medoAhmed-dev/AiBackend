@@ -4,6 +4,10 @@
 # has no GitHub credential, so it never hears about pushes. This replaces it
 # by calling the service's deploy hook, which needs no GitHub link at all.
 #
+# GitHub does not start this for pushes made as Mohamed-medo2: that account
+# is hidden by GitHub, and pushes from it trigger no run. Push as the repo
+# owner, or start it by hand (Actions tab, or `gh workflow run deploy.yml`).
+#
 # The hook URL is a secret (anyone holding it can redeploy the service), so it
 # lives in the repository secret RENDER_DEPLOY_HOOK, never in this file.
 
@@ -18,8 +22,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
           cache: pip
