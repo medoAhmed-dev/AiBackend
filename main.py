@@ -16,6 +16,7 @@ from api.doctor_recommendation import router as doctor_recommendation_router  # 
 from api.previsit import router as previsit_router  # noqa: E402
 from api.queue import router as queue_router  # noqa: E402
 from api.queue_priority import router as queue_priority_router  # noqa: E402
+from api.report_analysis import router as report_analysis_router  # noqa: E402
 from api.symptom_check import router as symptom_check_router  # noqa: E402
 from core.auth import SUPABASE_AUDIENCE  # noqa: E402
 
@@ -45,6 +46,7 @@ app.include_router(queue_priority_router)
 app.include_router(symptom_check_router)
 app.include_router(doctor_recommendation_router)
 app.include_router(previsit_router)
+app.include_router(report_analysis_router)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 

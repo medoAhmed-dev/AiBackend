@@ -402,6 +402,69 @@ def get_health_insight(vitals: str, context: str = "", language: str = "en") -> 
     return _generate_json(_with_language(rule, base), contents)
 
 
+_REPORT_JSON_INSTRUCTIONS = """
+Respond with a single JSON object only, matching exactly this shape:
+{
+  "status": "ok" | "unreadable" | "not_a_report",
+  "summary": "string",
+  "values": [
+    {
+      "name": "string",
+      "value": "string",
+      "unit": "string",
+      "range": "string",
+      "flag": "low" | "normal" | "high" | "unknown"
+    }
+  ],
+  "urgency": "green" | "yellow" | "red" | null
+}
+"""
+
+# The general language rule says every string must be in the target
+# language, which is wrong here: a test name, a value and a range must be
+# copied as printed or the patient cannot match them to the paper in their
+# hand. Only the explanation follows the reader's language.
+_REPORT_LANGUAGE_RULE = {
+    "en": (
+        "CRITICAL: write the summary in English. Copy test names, values, "
+        "units and ranges exactly as printed on the report, in whatever "
+        "language they appear."
+    ),
+    "ar": (
+        "CRITICAL: write the summary in Arabic (العربية), never in English. "
+        "Copy test names, values, units and ranges exactly as printed on the "
+        "report, in whatever language they appear."
+    ),
+}
+
+
+def get_report_analysis(
+    file_bytes: bytes | None = None,
+    mime_type: str | None = None,
+    text: str = "",
+    report_name: str = "",
+    language: str = "en",
+) -> dict:
+    """Reads one lab report, given as a file, as typed text, or both.
+
+    The file goes to the model as-is: Gemini reads PDFs and photos directly,
+    so there is no separate text-extraction step to get wrong.
+    """
+    rule = _REPORT_LANGUAGE_RULE.get(language, _REPORT_LANGUAGE_RULE["en"])
+    base = _load_prompt("report_analysis_prompt.txt", _REPORT_JSON_INSTRUCTIONS)
+
+    parts: list[types.Part] = []
+    if report_name:
+        parts.append(types.Part.from_text(text=f"The patient named this report: {report_name}"))
+    if file_bytes:
+        parts.append(types.Part.from_bytes(data=file_bytes, mime_type=mime_type))
+    if text.strip():
+        parts.append(types.Part.from_text(text=f"Report text as typed into the app:\n{text}"))
+
+    contents = [types.Content(role="user", parts=parts)]
+    return _generate_json(_with_language(rule, base), contents)
+
+
 def get_medical_answer(question: str, language: str = "en") -> dict:
     """A general medical question, not a symptom report."""
     rule = _LANGUAGE_RULE.get(language, _LANGUAGE_RULE["en"])
