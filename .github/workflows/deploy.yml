@@ -1,0 +1,43 @@
+# Deploys to Render on every push to main, once the tests pass.
+#
+# Render's own auto-deploy stopped firing on 22 Nov 2026: the Render account
+# has no GitHub credential, so it never hears about pushes. This replaces it
+# by calling the service's deploy hook, which needs no GitHub link at all.
+#
+# The hook URL is a secret (anyone holding it can redeploy the service), so it
+# lives in the repository secret RENDER_DEPLOY_HOOK, never in this file.
+
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # External calls are mocked, so this needs no keys and costs nothing.
+      - run: python -m pytest tests -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the Render deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::Secret RENDER_DEPLOY_HOOK is not set, so nothing was deployed."
+            exit 1
+          fi
+          curl --fail --silent --show-error -X POST "$HOOK" > /dev/null
+          echo "Render accepted the deploy request for ${GITHUB_SHA::7}."
