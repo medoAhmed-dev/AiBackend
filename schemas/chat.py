@@ -3,6 +3,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 from schemas.medical_profile import MedicalProfile
+from schemas.vitals import VitalSigns
 
 
 class ChatMessage(BaseModel):
@@ -19,6 +20,10 @@ class ChatRequest(BaseModel):
     # guidance is the same as before, with it the guidance can account for
     # the person rather than the symptom alone.
     medical_profile: Optional[MedicalProfile] = None
+    # What the patient's own device or their doctor has recorded. Dizziness
+    # with a resting heart rate of 110 is not the same complaint as
+    # dizziness alone.
+    vitals: Optional[VitalSigns] = None
 
 
 class ChatResponse(BaseModel):

@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 from api.chat import router as chat_router  # noqa: E402  (must load .env first)
+from api.health_insight import router as health_insight_router  # noqa: E402
 from api.doctor_recommendation import router as doctor_recommendation_router  # noqa: E402
 from api.previsit import router as previsit_router  # noqa: E402
 from api.queue import router as queue_router  # noqa: E402
@@ -38,6 +39,7 @@ app.add_middleware(
 )
 
 app.include_router(chat_router)
+app.include_router(health_insight_router)
 app.include_router(queue_router)
 app.include_router(queue_priority_router)
 app.include_router(symptom_check_router)

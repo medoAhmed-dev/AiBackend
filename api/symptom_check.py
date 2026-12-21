@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from core.auth import verify_token
 from schemas.symptom_check import SymptomCheckRequest, SymptomCheckResponse
 from schemas import medical_profile as profile_schema
+from schemas import vitals as vitals_schema
 from services import llm_client, safety, symptom_intake
 
 logger = logging.getLogger("medical_chat.api")
@@ -40,6 +41,7 @@ def symptom_check(
             symptom_intake.render(request),
             language=language,
             medical_profile=profile_schema.render(request.medical_profile, language),
+            vitals=vitals_schema.render(request.vitals, language),
         )
         response = SymptomCheckResponse(**raw)
     except llm_client.QuotaExhausted:

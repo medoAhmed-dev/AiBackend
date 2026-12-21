@@ -152,6 +152,19 @@ person is experiencing right now, rather than a general question — the app
 uses it to steer them to a proper symptom assessment.
 """
 
+_INSIGHT_JSON_INSTRUCTIONS = """
+Respond with a single JSON object only, matching exactly this shape:
+{
+  "insight": "string — one or two sentences for the patient to read",
+  "level": "normal" | "watch" | "attention",
+  "based_on": ["string", ...],
+  "needs_more_data": true | false
+}
+
+based_on names the measurements the sentence actually used, in plain words.
+It is shown to the patient, so it must not list anything you were not given.
+"""
+
 _client: genai.Client | None = None
 
 
@@ -235,6 +248,7 @@ def get_llm_response(
     conversation_history: list[ChatMessage],
     language: str = "en",
     medical_profile: str = "",
+    vitals: str = "",
 ) -> dict:
     """`language` is decided in code ('en' or 'ar'), never inferred by the
     model. Left to infer, a one-word English message ("headache") came back
@@ -248,6 +262,7 @@ def get_llm_response(
     rule = _LANGUAGE_RULE.get(language, _LANGUAGE_RULE["en"])
     base = _load_prompt("medical_system_prompt.txt", _CHAT_JSON_INSTRUCTIONS)
     base = _with_profile(base, medical_profile)
+    base = _with_vitals(base, vitals)
     return _generate_json(f"{rule}\n\n{base}\n\n{rule}", contents)
 
 
@@ -267,7 +282,10 @@ _LANGUAGE_RULE = {
 
 
 def get_symptom_assessment(
-    intake: str, language: str = "en", medical_profile: str = ""
+    intake: str,
+    language: str = "en",
+    medical_profile: str = "",
+    vitals: str = "",
 ) -> dict:
     """`intake` is the structured symptom report rendered as text — see
     services/symptom_intake.py for how it's built from the request.
@@ -275,6 +293,7 @@ def get_symptom_assessment(
     rule = _LANGUAGE_RULE.get(language, _LANGUAGE_RULE["en"])
     base = _load_prompt("symptom_checker_prompt.txt", _SYMPTOM_JSON_INSTRUCTIONS)
     base = _with_profile(base, medical_profile)
+    base = _with_vitals(base, vitals)
     system_prompt = f"{rule}\n\n{base}\n\n{rule}"
 
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=intake)])]
@@ -304,6 +323,28 @@ def _with_profile(base: str, profile: str) -> str:
     return f"{base}\n\n{profile}\n{_PROFILE_DIRECTIVE}"
 
 
+_VITALS_DIRECTIVE = """
+Use these readings where they change what you should say.
+
+Dizziness with a resting heart rate of 110 is not the same complaint as
+dizziness alone, and a reading that is well outside the usual range can
+raise the urgency on its own. When a reading changes your answer, say which
+one and what it was, so the patient can see why.
+
+Do not mention a measurement that is not listed above, and do not describe
+anything as rising or falling when you have been told the data is too thin
+for a trend. Most readings are unremarkable: say nothing about them rather
+than manufacturing a concern.
+"""
+
+
+def _with_vitals(base: str, vitals: str) -> str:
+    """Puts the patient's recent readings in front of the model, if any."""
+    if not vitals.strip():
+        return base
+    return f"{base}\n\n{vitals}\n{_VITALS_DIRECTIVE}"
+
+
 def _with_language(rule: str, base: str) -> str:
     """Language rule stated at both ends: a trailing instruction carries more
     weight than one buried above a long prompt, and the leading one sets the
@@ -318,6 +359,20 @@ def get_previsit_summary(intake: str, language: str = "en") -> dict:
     rule = _LANGUAGE_RULE.get(language, _LANGUAGE_RULE["en"])
     base = _load_prompt("previsit_summary_prompt.txt", _PREVISIT_JSON_INSTRUCTIONS)
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=intake)])]
+    return _generate_json(_with_language(rule, base), contents)
+
+
+def get_health_insight(vitals: str, context: str = "", language: str = "en") -> dict:
+    """One observation about the patient's own recorded measurements.
+
+    `vitals` is the rendered summary — see schemas/vitals.py. `context` is
+    anything that changes how a reading should be read, such as a chronic
+    condition or a medication that explains it.
+    """
+    rule = _LANGUAGE_RULE.get(language, _LANGUAGE_RULE["en"])
+    base = _load_prompt("health_insight_prompt.txt", _INSIGHT_JSON_INSTRUCTIONS)
+    body = vitals if not context else f"{vitals}\n\n{context}"
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text=body)])]
     return _generate_json(_with_language(rule, base), contents)
 
 
