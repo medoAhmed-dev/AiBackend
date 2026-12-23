@@ -4,8 +4,8 @@
 # has no GitHub credential, so it never hears about pushes. This replaces it
 # by calling the service's deploy hook, which needs no GitHub link at all.
 #
-# GitHub does not start this for pushes made as Mohamed-medo2: that account
-# is hidden by GitHub, and pushes from it trigger no run. Push as the repo
+# A push made as Mohamed-medo2 started no run, probably because GitHub hides
+# that account (its profile is a 404 to everyone else). Push as the repo
 # owner, or start it by hand (Actions tab, or `gh workflow run deploy.yml`).
 #
 # The hook URL is a secret (anyone holding it can redeploy the service), so it
@@ -17,6 +17,16 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+
+# The job only reads the code, so its token can do no more than that.
+permissions:
+  contents: read
+
+# A newer push replaces an older run still in progress, so an older commit
+# can never finish last and be the one left live.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -33,6 +43,7 @@ jobs:
 
   deploy:
     needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Trigger the Render deploy
@@ -43,5 +54,7 @@ jobs:
             echo "::error::Secret RENDER_DEPLOY_HOOK is not set, so nothing was deployed."
             exit 1
           fi
-          curl --fail --silent --show-error -X POST "$HOOK" > /dev/null
+          # `ref` deploys the commit these tests passed on. Without it Render
+          # takes whatever is newest on main, tested or not.
+          curl --fail --silent --show-error -X POST "${HOOK}&ref=${GITHUB_SHA}" > /dev/null
           echo "Render accepted the deploy request for ${GITHUB_SHA::7}."

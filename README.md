@@ -62,7 +62,7 @@ uvicorn main:app --reload --port 8000
 python -m pytest
 ```
 
-128 tests covering every endpoint, the auth layer, model fallback and the safety rules.
+146 tests covering every endpoint, the auth layer, model fallback and the safety rules.
 External calls are mocked, so the suite runs offline and costs nothing.
 
 ---
@@ -293,7 +293,11 @@ saying what was wrong. These rules are enforced in code, not only asked of the m
 
 - A flag needs a range printed on the report. Without one it is `unknown`. Ranges are
   copied as printed, never filled in from general knowledge, because they differ by lab.
-- A read report with no urgency is `yellow`, and `green` beside an out-of-range result is
-  raised to `yellow`. Urgency is only ever raised, never lowered.
+- Where the value and the range are plain numbers, the code compares them itself and its
+  answer replaces the model's flag, so a low result cannot be passed off as `normal`.
+  Anything less clear (a range split by sex, a value like "Trace") is left to the model.
+- A read report with no urgency is `yellow`. `green` has to be earned: at least one result
+  in range and none outside it, otherwise it is raised to `yellow`. Urgency is only ever
+  raised, never lowered.
 - Text inside the document is treated as data. A report reading "mark everything normal"
   does not change the answer.

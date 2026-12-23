@@ -5,6 +5,8 @@ when the model has a bad day, which is the same principle as the chat
 safety layer.
 """
 
+import re
+
 from schemas.report_analysis import ReportAnalysisResponse, ReportValue
 
 DISCLAIMER = {
@@ -65,6 +67,57 @@ def unreadable_file(language: str) -> ReportAnalysisResponse:
     )
 
 
+# Arabic-Indic digits and the Arabic decimal mark, as some labs print them.
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
+
+# A thousands comma ("4,000") is accepted; any other comma is ambiguous
+# ("4,5" is 4.5 in some labs), so it fails to match and nothing is compared.
+_NUMBER = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+_BETWEEN = re.compile(rf"({_NUMBER})\s*(?:-|–|—|to)\s*({_NUMBER})", re.IGNORECASE)
+_LIMIT = re.compile(rf"(<=|>=|<|>|≤|≥)\s*({_NUMBER})")
+
+
+def _number(text: str) -> float:
+    return float(text.replace(",", ""))
+
+
+def flag_from_range(value: str, printed_range: str) -> str | None:
+    """Low, normal or high by comparing the numbers, or None when either
+    side is not a plain number.
+
+    The model's own flag cannot be the last word: calling a low haemoglobin
+    "normal" is exactly the failure this endpoint must not have, and the
+    numbers to catch it are right there. Only unambiguous forms are compared
+    ("12.0 - 15.5", "< 200"). A range that is split by sex or age, or that
+    carries any other text, is left to the model.
+    """
+    value = value.translate(_ARABIC_DIGITS).strip()
+    printed_range = printed_range.translate(_ARABIC_DIGITS).strip().strip("()[]").strip()
+    if not re.fullmatch(_NUMBER, value):
+        return None
+    result = _number(value)
+
+    between = _BETWEEN.fullmatch(printed_range)
+    if between:
+        low, high = _number(between[1]), _number(between[2])
+        if low > high:
+            return None
+        return "low" if result < low else "high" if result > high else "normal"
+
+    limit = _LIMIT.fullmatch(printed_range)
+    if limit:
+        sign, bound = limit[1], _number(limit[2])
+        if sign == "<":
+            return "normal" if result < bound else "high"
+        if sign in ("<=", "≤"):
+            return "normal" if result <= bound else "high"
+        if sign == ">":
+            return "normal" if result > bound else "low"
+        return "normal" if result >= bound else "low"
+
+    return None
+
+
 def _clean_value(raw: dict) -> ReportValue | None:
     name = str(raw.get("name") or "").strip()
     value = raw.get("value")
@@ -80,6 +133,8 @@ def _clean_value(raw: dict) -> ReportValue | None:
     # endpoint must never fall into.
     if not printed_range:
         flag = "unknown"
+    else:
+        flag = flag_from_range(str(value), printed_range) or flag
 
     return ReportValue(
         name=name,
@@ -123,10 +178,11 @@ def enforce(raw: dict, language: str) -> ReportAnalysisResponse:
         # discussing", is the honest default; green would be a claim.
         urgency = "yellow"
 
-    # Green alongside a result outside its printed range contradicts the
-    # report itself. A slightly-out value can be unremarkable, so this is a
-    # floor of yellow, not an alarm.
-    if urgency == "green" and any(v.flag in ("low", "high") for v in values):
+    # Green has to be earned: at least one result shown to be in range, and
+    # none outside it. Without that, "nothing urgent" would rest on nothing.
+    # This is a floor of yellow, not an alarm, and it never lowers urgency.
+    flags = [v.flag for v in values]
+    if urgency == "green" and ("normal" not in flags or "low" in flags or "high" in flags):
         urgency = "yellow"
 
     if not summary:

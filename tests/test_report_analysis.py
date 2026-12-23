@@ -9,7 +9,7 @@ from api import report_analysis as endpoint
 from core.auth import verify_token
 from main import app
 from services import llm_client
-from services.report_analysis import sniff_mime_type
+from services.report_analysis import flag_from_range, sniff_mime_type
 
 app.dependency_overrides[verify_token] = lambda: "test-sub"
 
@@ -175,7 +175,7 @@ def test_normal_without_a_printed_range_becomes_unknown(mock_llm):
 def test_a_flag_outside_the_four_becomes_unknown(mock_llm):
     mock_llm.return_value = {
         **CBC,
-        "values": [{"name": "Glucose", "value": "99", "unit": "mg/dL", "range": "70-100", "flag": "borderline"}],
+        "values": [{"name": "Urine protein", "value": "Trace", "unit": "", "range": "Negative", "flag": "borderline"}],
     }
 
     body = _post({"file_base64": _b64(PDF)}).json()
@@ -221,6 +221,68 @@ def test_numbers_from_the_model_are_kept_as_printed(mock_llm):
     body = _post({"file_base64": _b64(PDF)}).json()
 
     assert body["values"][0]["value"] == "250"
+
+
+# --- the numbers outrank the model's label -------------------------------
+
+
+@pytest.mark.parametrize(
+    "value, printed_range, expected",
+    [
+        ("9.8", "12.0 - 15.5", "low"),
+        ("16", "12.0-15.5", "high"),
+        ("12.0", "12.0 – 15.5", "normal"),
+        ("5,200", "4,000 - 11,000", "normal"),
+        ("240", "< 200", "high"),
+        ("200", "<= 200", "normal"),
+        ("35", "> 40", "low"),
+        ("٩٫٨", "١٢ - ١٥", "low"),
+        # Not plain numbers, or more than one range: left to the model.
+        ("Negative", "Negative", None),
+        ("<0.5", "0 - 5", None),
+        ("4,5", "4,0 - 6,0", None),
+        ("13", "M: 13-17, F: 12-15", None),
+        ("13", "15 - 12", None),
+        ("13", "", None),
+    ],
+)
+def test_the_flag_is_worked_out_from_the_numbers(value, printed_range, expected):
+    assert flag_from_range(value, printed_range) == expected
+
+
+@patch("services.llm_client.get_report_analysis")
+def test_a_low_result_the_model_calls_normal_is_corrected(mock_llm):
+    """The worst answer this endpoint could give: a clean bill of health
+    with the abnormal number printed right beside it."""
+    mock_llm.return_value = {
+        **CBC,
+        "values": [{"name": "Haemoglobin", "value": "9.8", "unit": "g/dL", "range": "12.0 - 15.5", "flag": "normal"}],
+        "urgency": "green",
+    }
+
+    body = _post({"file_base64": _b64(PDF)}).json()
+
+    assert body["values"][0]["flag"] == "low"
+    assert body["urgency"] == "yellow"
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[], [{"name": "Ferritin", "value": "9", "unit": "ng/mL", "range": "", "flag": "normal"}]],
+)
+@patch("services.llm_client.get_report_analysis")
+def test_green_needs_a_result_shown_to_be_in_range(mock_llm, values):
+    mock_llm.return_value = {**CBC, "values": values, "urgency": "green"}
+
+    assert _post({"file_base64": _b64(PDF)}).json()["urgency"] == "yellow"
+
+
+@patch("services.llm_client.get_report_analysis")
+def test_a_report_entirely_in_range_stays_green(mock_llm):
+    """The rules must not turn every healthy report into a warning."""
+    mock_llm.return_value = {**CBC, "values": [CBC["values"][1]], "urgency": "green"}
+
+    assert _post({"file_base64": _b64(PDF)}).json()["urgency"] == "green"
 
 
 # --- bad requests --------------------------------------------------------
